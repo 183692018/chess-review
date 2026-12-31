@@ -3703,7 +3703,172 @@ function extraTexts(){
  if(!enLigne.hidden)dessinerEnLigne('');
 }
 extraTexts();updateSummary();
-renderPosition();renderGames();// Version en ligne : télécharge le moteur une fois (avec progression), puis le démarre.
+renderPosition();renderGames();// ---- Bilan des parties rapides : toutes les parties, chaque coup évalué, message prêt pour Claude ----
+const BT={
+ fr:{titre:'📊 Bilan de mes parties rapides',aide:'Stockfish évalue chaque coup de vos dernières parties rapides, puis prépare un message à coller dans Claude. Gardez cette page ouverte pendant le calcul.',nb:n=>n+' parties',go:'Préparer le bilan',stop:'Arrêter',dl:'Télécharger les parties…',calc:(i,n,p)=>`Analyse de la partie ${i}/${n} · ${p} %`,fin:n=>`Bilan prêt : ${n} parties. Copiez le message et collez-le dans Claude.`,copier:'📋 Copier pour Claude',fichier:'Télécharger en fichier',vide:'Aucune partie rapide trouvée.',pseudo:'Écrivez d’abord votre pseudo ci-dessus.',arret:'Analyse arrêtée. Les parties déjà calculées sont gardées.',moteur:'Le moteur d’analyse n’a pas pu démarrer. Rechargez la page.'},
+ en:{titre:'📊 Report on my rapid games',aide:'Stockfish evaluates every move of your latest rapid games, then prepares a message to paste into Claude. Keep this page open while it runs.',nb:n=>n+' games',go:'Prepare the report',stop:'Stop',dl:'Downloading games…',calc:(i,n,p)=>`Analysing game ${i}/${n} · ${p}%`,fin:n=>`Report ready: ${n} games. Copy the message and paste it into Claude.`,copier:'📋 Copy for Claude',fichier:'Download as file',vide:'No rapid games found.',pseudo:'Type your username above first.',arret:'Stopped. Games already analysed are kept.',moteur:'The analysis engine could not start. Reload the page.'}
+};
+const bt=()=>BT[lang]||BT.en,BILAN_NOEUDS=150000,BILAN_CLE='chess-review-bilan';
+let bilanJeton=0,bilanMoteurs=[],bilanTexte='',bilanNb=20,bilanEtat='',bilanActif=false;
+
+function moteurBilan(){
+ return new Promise((ok,ko)=>{
+  let w;try{w=new Worker('engine/stockfish-19-lite.js')}catch(e){return ko(e)}
+  let attente=null;const delai=setTimeout(()=>ko(new Error('moteur')),30000);
+  w.onerror=e=>{clearTimeout(delai);const x=new Error('moteur');ko(x);if(attente)attente.ko(x)};
+  w.onmessage=e=>{
+   const l=String(e.data);
+   if(l==='uciok'){w.postMessage('setoption name Threads value 1');w.postMessage('setoption name Hash value 16');w.postMessage('isready')}
+   else if(l==='readyok'){clearTimeout(delai);ok(api)}
+   else if(attente&&l.startsWith('info ')){const s=l.match(/ score (cp|mate) (-?\d+)/);if(s&&!/bound/.test(l))attente.score=[s[1],+s[2]]}
+   else if(attente&&l.startsWith('bestmove')){const a=attente;attente=null;clearTimeout(a.delai);a.ok({score:a.score,coup:l.split(' ')[1]})}
+  };
+  const api={fin:()=>{w.terminate();if(attente){clearTimeout(attente.delai);attente.ko(new Error('arret'));attente=null}},
+   evaluer:fen=>new Promise((ok2,ko2)=>{attente={ok:ok2,ko:ko2,score:['cp',0],delai:setTimeout(()=>ko2(new Error('moteur')),60000)};w.postMessage('position fen '+fen);w.postMessage('go nodes '+BILAN_NOEUDS)})};
+  w.postMessage('uci');
+ });
+}
+// Évaluation vue des Blancs : [centipions, mat en (ou null), meilleur coup UCI]
+async function evaluerPosition(m,fen){
+ const g=new Chess(fen),noir=fen.split(' ')[1]==='b';
+ if(g.in_checkmate())return [noir?10000:-10000,0,''];
+ if(g.in_stalemate()||g.insufficient_material())return [0,null,''];
+ const {score:[type,v],coup}=await m.evaluer(fen),s=noir?-1:1;
+ return type==='mate'?[(v>0?10000:-10000)*s,v*s,coup]:[v*s,null,coup];
+}
+const chance=([cp,mat])=>mat!==null?(cp>0?100:0):100/(1+Math.exp(-0.00368208*cp));
+const noteEval=([cp,mat])=>mat===0?'mat':mat!==null?'#'+mat:(cp>0?'+':'')+(cp/100).toFixed(1);
+
+async function partiesRapides(compteB,n,jeton){
+ const nom=encodeURIComponent(compteB.nom.toLowerCase()),liste=[];
+ if(compteB.site==='chesscom'){
+  const mois=(await (await lire(`https://api.chess.com/pub/player/${nom}/games/archives`)).json()).archives||[];
+  for(let i=mois.length-1;i>=0&&liste.length<n&&jeton===bilanJeton;i--){
+   const jeux=(await (await lire(mois[i])).json()).games.filter(g=>g.rules==='chess'&&g.time_class==='rapid'&&g.pgn).reverse();
+   for(const g of jeux){if(liste.length>=n)break;const blanc=g.white.username.toLowerCase()===compteB.nom.toLowerCase(),moi=blanc?g.white:g.black,lui=blanc?g.black:g.white,ouv=(g.pgn.match(/\[ECOUrl "[^"]*\/openings\/([^"]+)"/)||[])[1];
+    liste.push({pgn:g.pgn,blanc,id:g.url,date:dateLocale(g.end_time*1000),cadence:g.time_control,moi:moi.rating,adv:lui.rating,res:moi.result==='win'?'victoire':lui.result==='win'?'défaite':'nulle',fin:moi.result==='win'?lui.result:moi.result,ouverture:ouv?ouv.replace(/-/g,' '):''});}
+  }
+ }else{
+  const texte=await (await lire(`https://lichess.org/api/games/user/${nom}?max=${n}&perfType=rapid&pgnInJson=true&clocks=true&opening=true&evals=false`,{headers:{Accept:'application/x-ndjson'}})).text();
+  for(const g of texte.split('\n').filter(Boolean).map(JSON.parse)){
+   if(!g.pgn||g.variant!=='standard')continue;
+   const blanc=((g.players.white.user||{}).name||'').toLowerCase()===compteB.nom.toLowerCase(),moi=g.players[blanc?'white':'black'],lui=g.players[blanc?'black':'white'];
+   liste.push({pgn:g.pgn,blanc,id:'lichess:'+g.id,date:dateLocale(g.createdAt),cadence:g.clock?g.clock.initial+'+'+g.clock.increment:'',moi:moi.rating,adv:lui.rating,res:!g.winner?'nulle':(g.winner==='white')===blanc?'victoire':'défaite',fin:g.status,ouverture:g.opening?g.opening.name:''});
+  }
+ }
+ return liste;
+}
+function lireCoups(p){
+ const g=new Chess();if(!g.load_pgn(p.pgn,{sloppy:true}))return null;
+ const coups=g.history({verbose:true});if(!coups.length||/\[FEN /.test(p.pgn))return null;
+ const r=new Chess(),fens=[r.fen()];for(const c of coups){r.move(c.san);fens.push(r.fen())}
+ const corps=p.pgn.replace(/^\s*\[[^\]]*\]\s*$/gm,'');
+ const horloges=[...corps.matchAll(/%clk (\d+):(\d+):([\d.]+)/g)].map(x=>x[1]*3600+x[2]*60+(+x[3]));
+ // lichess ne met pas toujours toutes les pendules : on ne les garde que si elles sont complètes
+ const inc=+String(p.cadence).split('+')[1]||0;
+ const temps=coups.map((c,i)=>horloges.length>=coups.length&&i>=2?Math.max(0,Math.round(horloges[i-2]-horloges[i]+inc)):null);
+ return {coups,fens,temps};
+}
+function sanDe(fen,uci){if(!uci)return '';const g=new Chess(fen),m=g.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4]});return m?m.san:uci}
+// Texte d'une partie : tous les coups annotés, puis les repères.
+function textePartie(p,d,evals,num){
+ const moiNoir=p.blanc?0:1,pour=i=>p.blanc?chance(evals[i]):100-chance(evals[i]);
+ const perte=i=>Math.max(0,(d.fens[i].split(' ')[1]==='w'?1:-1)*(chance(evals[i])-chance(evals[i+1])));
+ const marque=x=>x>=20?'??':x>=10?'?':x>=5?'?!':'';
+ const suite=d.coups.map((c,i)=>`${i%2?'':(i/2+1)+'. '}${c.san}${marque(perte(i))} {${noteEval(evals[i+1])}${d.temps[i]!==null?' '+d.temps[i]+'s':''}}`).join(' ');
+ const miens=d.coups.map((c,i)=>i).filter(i=>i%2===moiNoir),lignes=[];
+ const nomCoup=i=>`${Math.floor(i/2)+1}${i%2?'…':'.'} ${d.coups[i].san}`;
+ const chutes=miens.filter(i=>perte(i)>=10).sort((a,b)=>perte(b)-perte(a));
+ for(const i of chutes.slice(0,6).sort((a,b)=>a-b)){
+  const ratee=i>0&&perte(i-1)>=10?' (occasion manquée : l’adversaire venait de se tromper)':'';
+  lignes.push(`- ${nomCoup(i)} : ${noteEval(evals[i])} → ${noteEval(evals[i+1])}, le moteur préférait ${sanDe(d.fens[i],evals[i][2])}${ratee}. FEN avant : ${d.fens[i]}`);
+ }
+ if(chutes.length>6)lignes.push(`- et ${chutes.length-6} autres chutes, marquées ? ou ?? dans la partie`);
+ // Dégradation lente : beaucoup de petites pertes, sans grosse gaffe
+ for(let a=0;a+5<=miens.length;){
+  const bloc=miens.slice(a,a+8),total=bloc.reduce((s,i)=>s+perte(i),0);
+  if(bloc.every(i=>perte(i)<10)&&total>=20){const z=bloc[bloc.length-1];lignes.push(`- Dégradation lente entre ${nomCoup(bloc[0])} et ${nomCoup(z)} (${noteEval(evals[bloc[0]])} → ${noteEval(evals[z+1])}) sans grosse faute. FEN au début : ${d.fens[bloc[0]]}`);a+=bloc.length}else a++;
+ }
+ const max=Math.max(...evals.map((e,i)=>pour(i))),min=Math.min(...evals.map((e,i)=>pour(i)));
+ if(max>=85&&p.res!=='victoire')lignes.push('- Position gagnante non convertie.');
+ if(min<=15&&p.res!=='défaite')lignes.push('- Position perdante sauvée.');
+ if(d.coups.length>20)lignes.push(`- Sortie d’ouverture (après 10 coups) : ${noteEval(evals[20])}`);
+ return `### Partie ${num} — ${p.date} — j’ai les ${p.blanc?'Blancs':'Noirs'} — ${p.res} (${p.fin}) — moi ${p.moi||'?'} / adversaire ${p.adv||'?'} — cadence ${p.cadence}${p.ouverture?' — '+p.ouverture:''}\n${suite}\nRepères :\n${lignes.join('\n')||'- aucun'}`;
+}
+function messageBilan(parties,blocs){
+ const L2={fr:'français',en:'anglais',es:'espagnol',de:'allemand',it:'italien',pt:'portugais'}[lang]||'français';
+ const nb=r=>parties.filter(p=>p.res===r).length;
+ return `Voici mes ${blocs.length} dernières parties d’échecs rapides. Fais-moi un bilan en ${L2}, avec des mots simples (je suis amateur) :
+1. mes 3 faiblesses qui reviennent le plus, chacune prouvée par des exemples précis (partie et coup) ;
+2. mes ouvertures, avec les Blancs et avec les Noirs : ce qui marche et ce qui ne marche pas ;
+3. le milieu de partie et les finales ;
+4. ce que je fais bien ;
+5. un plan de travail court, par ordre de priorité.
+Lis chaque partie en entier : les « repères » ne sont que des aides. Cherche aussi ce que l’évaluation ne montre pas d’un coup (mauvais plans, pièces jamais développées, roi laissé au centre, structure de pions, échanges mal choisis, finales mal jouées).
+Les évaluations viennent d’une analyse rapide (version allégée de Stockfish 19) : elles peuvent se tromper un peu, surtout entre deux coups proches. Vérifie tes affirmations sur l’échiquier, n’invente pas de variantes, et dis quand tu n’es pas sûr.
+
+Légende : après chaque coup, {évaluation vue des Blancs, temps passé} ; #3 = mat en 3 ; ?! imprécision, ? erreur, ?? gaffe.
+Résultats : ${nb('victoire')} victoires, ${nb('défaite')} défaites, ${nb('nulle')} nulles.
+
+${blocs.join('\n\n')}
+`;
+}
+function bilanDire(t){bilanEtat=t;const e=document.getElementById('bilanEtat');if(e)e.textContent=t}
+function arreterBilan(){bilanJeton++;bilanMoteurs.forEach(m=>m.fin());bilanMoteurs=[];bilanActif=false}
+async function lancerBilan(){
+ const c={site:$('onlineSite').value,nom:$('onlineUser').value.trim()};
+ if(!c.nom){bilanDire(bt().pseudo);return}
+ compte=c;try{localStorage.setItem('chess-review-compte',JSON.stringify(c))}catch(e){}
+ arreterBilan();const jeton=bilanJeton;bilanActif=true;bilanTexte='';bilanEtat=bt().dl;dessinerBilan();
+ try{
+  const liste=(await partiesRapides(c,bilanNb,jeton)).map(p=>({p,d:lireCoups(p)})).filter(x=>x.d);
+  if(jeton!==bilanJeton)return;
+  if(!liste.length){bilanActif=false;bilanEtat=bt().vide;dessinerBilan();return}
+  let memo={};try{memo=JSON.parse(localStorage.getItem(BILAN_CLE))||{}}catch(e){}
+  const nbMoteurs=MOBILE?1:Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1));
+  const vus=new Map(),blocs=[];
+  for(let k=0;k<liste.length;k++){
+   const {p,d}=liste[k];let evals=memo[p.id];
+   if(!evals||evals.length!==d.fens.length){
+    while(bilanMoteurs.length<nbMoteurs){const m=await moteurBilan();if(jeton!==bilanJeton){m.fin();return}bilanMoteurs.push(m)}
+    evals=new Array(d.fens.length);let suivant=0,faits=0;
+    await Promise.all(bilanMoteurs.map(async m=>{
+     while(suivant<d.fens.length){const i=suivant++,cle=d.fens[i].split(' ').slice(0,4).join(' ');
+      let e=vus.get(cle);if(!e){e=await evaluerPosition(m,d.fens[i]);vus.set(cle,e)}
+      if(jeton!==bilanJeton)return;evals[i]=e;bilanDire(bt().calc(k+1,liste.length,Math.round(100*++faits/d.fens.length)));
+     }
+    }));
+    if(jeton!==bilanJeton)return;
+    memo[p.id]=evals;const cles=Object.keys(memo);while(cles.length>80)delete memo[cles.shift()];
+    try{localStorage.setItem(BILAN_CLE,JSON.stringify(memo))}catch(e){}
+   }
+   blocs.push(textePartie(p,d,evals,k+1));
+  }
+  bilanTexte=messageBilan(liste.map(x=>x.p),blocs);arreterBilan();bilanEtat=bt().fin(blocs.length);dessinerBilan();
+ }catch(e){
+  if(jeton!==bilanJeton)return;console.error(e);arreterBilan();
+  bilanEtat=e.message==='404'?xt().notFound:e.message==='moteur'?bt().moteur:xt().netError;dessinerBilan();
+ }
+}
+const bilanBox=document.createElement('div');bilanBox.id='bilanBox';bilanBox.className='carte';bilanBox.style.cssText='display:block;margin:12px 0';
+function dessinerBilan(){
+ const B=bt();bilanBox.innerHTML='';
+ const el=(tag,txt,parent=bilanBox)=>{const e=document.createElement(tag);e.textContent=txt;parent.append(e);return e};
+ el('strong',B.titre);el('p',B.aide).className='small';
+ const rang=el('div','');rang.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center';
+ const s=el('select','',rang);s.id='bilanNb';[10,20,30].forEach(n=>s.add(new Option(B.nb(n),n)));s.value=bilanNb;s.disabled=bilanActif;s.onchange=()=>{bilanNb=+s.value};
+ const go=el('button',bilanActif?B.stop:B.go,rang);go.type='button';go.id='bilanGo';go.className=bilanActif?'':'primary';
+ go.onclick=()=>{if(bilanActif){arreterBilan();bilanEtat=bt().arret;dessinerBilan()}else lancerBilan()};
+ if(bilanTexte){
+  const c=el('button',B.copier,rang);c.type='button';c.id='bilanCopier';c.className='primary';c.dataset.texte=B.copier;c.onclick=()=>copier(bilanTexte,c);
+  const f=el('button',B.fichier,rang);f.type='button';f.id='bilanFichier';
+  f.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bilanTexte],{type:'text/plain;charset=utf-8'}));a.download='bilan-parties-rapides.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+ }
+ el('p',bilanEtat).id='bilanEtat';
+}
+const dessinerSansBilan=dessinerEnLigne;
+dessinerEnLigne=function(message){dessinerSansBilan(message);dessinerBilan();const f=enLigne.querySelector('form');f.after(bilanBox)};
+// Version en ligne : télécharge le moteur une fois (avec progression), puis le démarre.
 const SITE_TXT={
  fr:{dl:p=>'Téléchargement du moteur (première visite) : '+p+' %',iso:'Ce navigateur ne permet pas de lancer le moteur. Essayez Chrome, Edge ou Firefox, hors navigation privée.',net:'Le moteur n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.'},
  en:{dl:p=>'Downloading the engine (first visit): '+p+'%',iso:'This browser cannot run the engine. Try Chrome, Edge or Firefox, outside private browsing.',net:'The engine could not be loaded. Check your connection and reload the page.'},
