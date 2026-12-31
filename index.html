@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <script>
 // Version en ligne : active l'isolation nécessaire au moteur (un seul rechargement).
+// Téléphones et tablettes : moteur allégé, beaucoup plus rapide et léger.
+const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const MOTEUR=MOBILE?{nom:'engine/stockfish-19-lite',taille:1697617}:{nom:'engine/stockfish-19',taille:99076105};
 (function(){
  if(window.crossOriginIsolated){try{sessionStorage.removeItem('cr-iso')}catch(e){}return}
  if(!('serviceWorker' in navigator))return;
@@ -1979,12 +1982,12 @@ function pieceTheme(piece){return PIECES[piece];}
 let engine=null,engineReady=false,liveTimer=null;
 let editing=false,draft={},editTool='wP',draftTurn='w',previousGame=null,editErrorKey='';
 // Une seule recherche à la fois : la suivante attend le « bestmove » de la précédente.
-let activeJob=null,pendingJob=null,engineThreads=4;
+let activeJob=null,pendingJob=null,engineThreads=(MOBILE?2:4);
 const MODES={rapide:300000,precis:1200000}; // budget fixe par position
 let mode='rapide',REVIEW_NODES=MODES.rapide;
-const LIVE_THREADS=4,REVIEW_THREADS=1; // 1 fil en revue : mêmes résultats d'une analyse à l'autre
+const LIVE_THREADS=MOBILE?2:4,REVIEW_THREADS=1; // 1 fil en revue : mêmes résultats d'une analyse à l'autre
 let ENGINE_SIG='';
-function reglerMode(m){mode=MODES[m]?m:'rapide';REVIEW_NODES=MODES[mode];ENGINE_SIG=['sf19-v22',REVIEW_NODES,REVIEW_THREADS,'mpv3','hash192'].join('|');}
+function reglerMode(m){mode=MODES[m]?m:'rapide';REVIEW_NODES=MODES[mode];ENGINE_SIG=['sf19-v22',REVIEW_NODES,REVIEW_THREADS,'mpv3',MOBILE?'lite-hash32':'hash192'].join('|');}
 try{reglerMode(localStorage.getItem('chess-review-mode'));}catch(e){reglerMode('rapide');}
 let activeNode=null;
 const MATE=100000,MATE_MIN=90000; // mat en n = ±(MATE-n)
@@ -2167,7 +2170,7 @@ function armDog(){clearTimeout(dog);if(activeJob)dog=setTimeout(restartEngine,20
 function restartEngine(){
  clearTimeout(dog);const job=pendingJob||(activeJob&&!activeJob.cancelled?activeJob:null);
  try{engine.terminate();}catch(e){}
- activeJob=pendingJob=null;engineReady=false;engineThreads=4;
+ activeJob=pendingJob=null;engineReady=false;engineThreads=(MOBILE?2:4);
  if(job)job.retries=(job.retries||0)+1;
  if(job&&job.retries<2)pendingJob=job;else if(reviewActive){reviewActive=false;reviewQueue=[];}
  $('engineStatus').textContent=(UI[lang]||UI.fr).engineRestart;loadEngine();
@@ -3327,7 +3330,7 @@ boardWrap.addEventListener('pointercancel',()=>{rightDragStart=null;rightDragMov
 function onEngineLine(line){
  armDog();
  if(line==='uciok'){
-  engine.postMessage('setoption name Threads value 4');engine.postMessage('setoption name Hash value 192');engine.postMessage('setoption name MultiPV value 3');engine.postMessage('isready');
+  engine.postMessage('setoption name Threads value '+LIVE_THREADS);engine.postMessage('setoption name Hash value '+(MOBILE?32:192));engine.postMessage('setoption name MultiPV value 3');engine.postMessage('isready');
  }else if(line==='readyok'){
   engineReady=true;$('engineStatus').textContent=(UI[lang]||UI.fr).ready;$('topStatus').textContent=(UI[lang]||UI.fr).ready;
   if(pendingJob){const next=pendingJob;pendingJob=null;launchSearch(next);}else scheduleLiveAnalysis();
@@ -3340,7 +3343,7 @@ function onEngineLine(line){
  }
 }
 function loadEngine(){
- try{engine=new Worker('engine/stockfish-19.js');}catch(e){$('engineStatus').textContent=(XT[lang]||XT.fr).noWorker;console.error(e);return;}
+ try{engine=new Worker(MOTEUR.nom+'.js');}catch(e){$('engineStatus').textContent=(XT[lang]||XT.fr).noWorker;console.error(e);return;}
  engine.onmessage=e=>onEngineLine(String(e.data));
  engine.onerror=e=>{if(activeJob)restartEngine();$('engineStatus').textContent=xt().engineError;console.error(e);};
  engine.postMessage('uci');
@@ -3715,7 +3718,7 @@ async function demarrerSite(){
   // le rechargement d'activation est en cours ; sinon on le signale
   setTimeout(()=>etat(t().iso),8000);return;
  }
- const WASM=new URL('engine/stockfish-19.wasm',location.href).pathname,TAILLE=99076105;
+ const WASM=new URL(MOTEUR.nom+'.wasm',location.href).pathname,TAILLE=MOTEUR.taille;
  try{
   const cache=await caches.open('chess-review-moteur-sf19');
   if(!await cache.match(WASM)){
