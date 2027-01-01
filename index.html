@@ -4093,6 +4093,45 @@ addEventListener('keydown',e=>{if(e.key==='Escape')panneau.hidden=true;});
 addEventListener('pointerdown',e=>{if(!panneau.contains(e.target)&&e.target!==bouton&&e.target.isConnected&&!e.target.closest('#boardwrap'))panneau.hidden=true;},true);
 document.querySelector('.boardcontrols').append(bouton);document.body.append(panneau);
 }
+// ---- Import plus rapide (champ vidé, bouton Coller) et affichage avec ou sans commentaires ----
+{
+const T2={
+ fr:{coller:'📋 Coller',refus:'Le navigateur n’a pas autorisé la lecture du presse-papiers. Faites Ctrl+V dans le champ.',vide:'Le presse-papiers est vide.',ok:'Collé. Cliquez sur Importer.',complet:'Avec commentaires',moteur:'Moteur seul',titre:'Affichage de l’analyse'},
+ en:{coller:'📋 Paste',refus:'The browser did not allow reading the clipboard. Press Ctrl+V in the box.',vide:'The clipboard is empty.',ok:'Pasted. Click Import.',complet:'With comments',moteur:'Engine only',titre:'Analysis display'}
+};
+const t2=()=>T2[lang]||T2.en;
+const champ=$('pgnInput');
+const coller=document.createElement('button');coller.type='button';coller.id='pasteBtn';
+$('importBtn').after(coller);
+coller.onclick=async()=>{
+ let texte='';
+ try{texte=await navigator.clipboard.readText();}catch(e){champ.focus();$('pgnStatus').textContent=t2().refus;return;}
+ if(!texte.trim()){$('pgnStatus').textContent=t2().vide;return;}
+ champ.value=texte.trim();$('pgnStatus').textContent=t2().ok;
+};
+const ouvrir=$('importToggleBtn').onclick;
+$('importToggleBtn').onclick=e=>{ouvrir.call($('importToggleBtn'),e);if($('pgnArea').style.display!=='none'){champ.value='';$('pgnStatus').textContent='';}};
+$('importBtn').onclick=()=>{const avant=root;importPgn();if(root!==avant)champ.value='';};
+// le champ est vidé après import : « Copier le PGN » prend alors la partie affichée
+$('copyBtn').onclick=()=>copier(champ.value.trim()||pgnText(),$('copyBtn'));
+
+const style=document.createElement('style');
+style.textContent=`
+body.moteur-seul #comment,body.moteur-seul #moveMarks,body.moteur-seul #summary,body.moteur-seul #claudeBtn,body.moteur-seul .aide-revue,body.moteur-seul #moveList .moveMark{display:none!important}
+body.moteur-seul #moveList .ply{color:var(--text)!important}
+#vueSelect{font-size:12px;max-width:46%;margin:0 6px 0 8px}
+`;
+document.head.append(style);
+$('reviewHint').parentElement.classList.add('aide-revue');
+const vue=document.createElement('select');vue.id='vueSelect';vue.add(new Option('','complet'));vue.add(new Option('','moteur'));
+$('adviceLang').before(vue);
+try{if(localStorage.getItem('chess-review-vue')==='moteur')vue.value='moteur';}catch(e){}
+const appliquer=()=>{const seul=vue.value==='moteur';document.body.classList.toggle('moteur-seul',seul);};
+vue.onchange=()=>{try{localStorage.setItem('chess-review-vue',vue.value);}catch(e){}appliquer();vue.blur();};
+const textes=()=>{coller.textContent=t2().coller;vue.options[0].textContent=t2().complet;vue.options[1].textContent=t2().moteur;vue.title=t2().titre;vue.setAttribute('aria-label',t2().titre);};
+$('adviceLang').addEventListener('change',()=>setTimeout(textes,0));
+textes();appliquer();
+}
 // Version en ligne : télécharge le moteur une fois (avec progression), puis le démarre.
 const SITE_TXT={
  fr:{dl:p=>'Téléchargement du moteur (première visite) : '+p+' %',iso:'Ce navigateur ne permet pas de lancer le moteur. Essayez Chrome, Edge ou Firefox, hors navigation privée.',net:'Le moteur n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.'},
