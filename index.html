@@ -2005,8 +2005,8 @@ function setCurrent(node,animate=true){currentNode=node;game=gameAt(node);userAr
  if(node.parent&&!node.judgement&&!node._apercu&&!mainlinePath().includes(node))classifyTimer=setTimeout(()=>classifyLine(node),250);}
 const board=Chessboard('board',{
  position:'start',draggable:true,sparePieces:false,pieceTheme,showNotation:true,
- animationSpeed:220,snapbackSpeed:180,appearSpeed:130,
- onDragStart:(source,piece)=>{if(editing)return editTool!=='erase';if(skipDrag||document.querySelector('.promo'))return false;const img=document.querySelector('.square-'+source+' img');if(img)img.classList.add('dragging');return true;},
+ moveSpeed:150,snapbackSpeed:180,appearSpeed:130,
+ onDragStart:(source,piece)=>{if(editing)return editTool!=='erase';return false;if(skipDrag||document.querySelector('.promo'))return false;const img=document.querySelector('.square-'+source+' img');if(img)img.classList.add('dragging');return true;},
  onDrop:(source,target,piece)=>{if(editing){delete draft[source];editError('');if(target==='offboard')return 'trash';draft[target]=source===target&&editTool!=='move'?editTool:piece;return;}document.querySelectorAll('#board img.dragging').forEach(img=>img.classList.remove('dragging'));if(target==='offboard')return 'snapback';return playMove(source,target)?undefined:'snapback';},
  onSnapEnd:()=>{document.querySelectorAll('#board img.dragging').forEach(img=>img.classList.remove('dragging'));board.position(editing?draft:game.fen(),false);}
 });
@@ -3882,6 +3882,112 @@ function dessinerBilan(){
 }
 const dessinerSansBilan=dessinerEnLigne;
 dessinerEnLigne=function(message){dessinerSansBilan(message);dessinerBilan();const f=enLigne.querySelector('form');f.after(bilanBox)};
+// ---- Sensation de jeu : glisser fluide, coups possibles, case visée, sons ----
+{
+const style=document.createElement('style');
+style.textContent=`
+#board img,#board img:hover{filter:none;transition:none}
+#board img{-webkit-user-drag:none;user-select:none}
+.boardwrap{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.boardwrap.prise,.boardwrap.prise *{cursor:grabbing!important}
+.boardwrap.main{cursor:grab}
+#aides{position:absolute;inset:0;pointer-events:none;z-index:6}
+#aides div{position:absolute;width:12.5%;height:12.5%;box-sizing:border-box}
+#aides .coup::after{content:'';position:absolute;left:34%;top:34%;width:32%;height:32%;border-radius:50%;background:#0000002e}
+#aides .prend::after{content:'';position:absolute;inset:0;border-radius:50%;border:.5em solid #0000002e}
+#aides .depuis{background:#ffef5a59}
+#aides .vise{border:4px solid #fffc}
+.tenue{position:fixed;left:0;top:0;z-index:1000;pointer-events:none;will-change:transform}
+`;
+document.head.append(style);
+const aides=document.createElement('div');aides.id='aides';boardWrap.append(aides);
+// Calé sur la vraie case affichée (le plateau arrondit ses cases au pixel près).
+const poser=(cls,sq)=>{const c=document.querySelector('#board .square-'+sq).getBoundingClientRect(),w=aides.getBoundingClientRect(),d=document.createElement('div');d.className=cls;d.style.left=c.left-w.left+'px';d.style.top=c.top-w.top+'px';d.style.width=c.width+'px';d.style.height=c.height+'px';aides.append(d);return d;};
+function montrerCoups(sq){
+ aides.innerHTML='';if(!sq||editing)return;
+ poser('depuis',sq);
+ const vus=new Set();game.moves({square:sq,verbose:true}).forEach(m=>{if(!vus.has(m.to)){vus.add(m.to);poser(/[ce]/.test(m.flags)?'prend':'coup',m.to);}});
+}
+const image=sq=>document.querySelector('#board .square-'+sq+' img');
+let tenue=null;
+function lacher(retour){
+ const t=tenue;if(!t)return;tenue=null;boardWrap.classList.remove('prise');
+ const fin=()=>{t.ombre.remove();if(t.img)t.img.style.opacity='';};
+ if(!retour)return fin();
+ const r=t.img.getBoundingClientRect();t.ombre.style.transition='transform .11s ease-out';t.ombre.style.transform=`translate3d(${r.left}px,${r.top}px,0)`;setTimeout(fin,120);
+}
+const suivre=(x,y)=>{tenue.ombre.style.transform=`translate3d(${x-tenue.cote/2}px,${y-tenue.cote/2}px,0)`;};
+// onDragStart refuse désormais le glisser de la librairie hors éditeur : on le gère ici.
+boardWrap.addEventListener('pointerdown',e=>{
+ if(editing||e.button!==0||!e.isPrimary||document.querySelector('.promo')||e.target.closest('.promo'))return;
+ const sq=squareFromPointer(e);if(!sq)return;
+ e.preventDefault();
+ // le gestionnaire d'origine (inscrit avant) a déjà joué le clic ou choisi la case
+ const p=game.get(sq),img=image(sq);
+ if(!p||p.color!==game.turn()||!img){montrerCoups(selected);return;}
+ const dejaChoisie=selected===null;selected=sq;montrerCoups(sq);drawArrows();
+ lacher(false);
+ const cote=$('board').getBoundingClientRect().width/8,ombre=new Image();
+ ombre.src=img.src;ombre.className='tenue';ombre.alt='';ombre.style.width=ombre.style.height=cote+'px';
+ document.body.append(ombre);img.style.opacity='0';
+ tenue={from:sq,img,ombre,cote,dejaChoisie,x:e.clientX,y:e.clientY,bouge:false,fen:game.fen(),id:e.pointerId};
+ boardWrap.classList.add('prise');suivre(e.clientX,e.clientY);
+ try{boardWrap.setPointerCapture(e.pointerId);}catch(_){}
+},true);
+boardWrap.addEventListener('pointermove',e=>{
+ if(!tenue){if(!editing&&e.pointerType==='mouse'){const s=squareFromPointer(e),p=s&&game.get(s);boardWrap.classList.toggle('main',!!p&&p.color===game.turn());}return;}
+ if(e.pointerId!==tenue.id)return;
+ if(Math.hypot(e.clientX-tenue.x,e.clientY-tenue.y)>4)tenue.bouge=true;
+ suivre(e.clientX,e.clientY);
+ const s=squareFromPointer(e);aides.querySelector('.vise')?.remove();if(s&&s!==tenue.from)poser('vise',s);
+});
+boardWrap.addEventListener('pointerup',e=>{
+ if(!tenue||e.pointerId!==tenue.id)return;
+ const t=tenue,s=squareFromPointer(e);aides.querySelector('.vise')?.remove();
+ if(game.fen()!==t.fen){lacher(false);return;}
+ if(s===t.from){lacher(false);if(!t.dejaChoisie&&!t.bouge){selected=null;aides.innerHTML='';drawArrows();}return;}
+ if(s&&game.moves({square:t.from,verbose:true}).some(m=>m.to===s)){
+  selected=null;aides.innerHTML='';
+  if(playMove(t.from,s)){board.position(game.fen(),false);lacher(false);}else lacher(false); // promotion : le choix s'affiche
+  return;
+ }
+ lacher(true);
+});
+boardWrap.addEventListener('pointercancel',()=>lacher(false));
+boardWrap.addEventListener('dragstart',e=>e.preventDefault());
+
+// Sons fabriqués sur place (petit « toc » de bois) : aucun fichier à télécharger.
+let audio=null,muet=false;try{muet=localStorage.getItem('chess-review-muet')==='1';}catch(e){}
+const reveiller=()=>{try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();}catch(e){}};
+addEventListener('pointerdown',reveiller,true);addEventListener('keydown',reveiller,true);
+function toc(quand,freq,force){
+ const t=audio.currentTime+quand,n=Math.floor(audio.sampleRate*.07),tampon=audio.createBuffer(1,n,audio.sampleRate),d=tampon.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(n*.12));
+ const src=audio.createBufferSource(),filtre=audio.createBiquadFilter(),vol=audio.createGain();
+ src.buffer=tampon;filtre.type='bandpass';filtre.frequency.value=freq;filtre.Q.value=2.2;vol.gain.value=force;
+ src.connect(filtre).connect(vol).connect(audio.destination);src.start(t);
+}
+function son(san){
+ if(muet||!audio||!san)return;
+ if(san.includes('x')){toc(0,700,2.4);toc(.012,1900,1.4);}
+ else if(san.startsWith('O-O')){toc(0,950,1.8);toc(.11,950,1.8);}
+ else toc(0,950,1.9);
+ if(/[+#]/.test(san))toc(.09,2600,1.2);
+}
+let dernier=currentNode;
+const rendreAvant=renderPosition;
+renderPosition=function(saute){
+ const avant=dernier;dernier=currentNode;
+ lacher(false);aides.innerHTML='';
+ rendreAvant(saute);
+ if(avant!==currentNode){if(currentNode.parent===avant)son(currentNode.san);else if(avant&&avant.parent===currentNode)son(avant.san);}
+};
+$('flipBoardBtn')?.addEventListener('click',()=>{selected=null;aides.innerHTML='';drawArrows();});
+const bouton=document.createElement('button');bouton.type='button';bouton.id='sonBtn';
+const etiquette=()=>{bouton.textContent=muet?'🔇':'🔊';const t=lang==='fr'?(muet?'Activer le son':'Couper le son'):(muet?'Sound on':'Sound off');bouton.title=t;bouton.setAttribute('aria-label',t);};
+bouton.onclick=()=>{muet=!muet;try{localStorage.setItem('chess-review-muet',muet?'1':'0');}catch(e){}etiquette();};
+etiquette();document.querySelector('.boardcontrols').append(bouton);
+}
 // Version en ligne : télécharge le moteur une fois (avec progression), puis le démarre.
 const SITE_TXT={
  fr:{dl:p=>'Téléchargement du moteur (première visite) : '+p+' %',iso:'Ce navigateur ne permet pas de lancer le moteur. Essayez Chrome, Edge ou Firefox, hors navigation privée.',net:'Le moteur n’a pas pu être chargé. Vérifiez la connexion puis rechargez la page.'},
