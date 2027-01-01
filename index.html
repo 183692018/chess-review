@@ -3705,15 +3705,22 @@ function extraTexts(){
 extraTexts();updateSummary();
 renderPosition();renderGames();// ---- Bilan des parties rapides : toutes les parties, chaque coup évalué, message prêt pour Claude ----
 const BT={
- fr:{titre:'📊 Bilan de mes parties rapides',aide:'Stockfish évalue chaque coup de vos dernières parties rapides, puis prépare un message à coller dans Claude. Gardez cette page ouverte pendant le calcul.',nb:n=>n+' parties',go:'Préparer le bilan',stop:'Arrêter',dl:'Télécharger les parties…',calc:(i,n,p)=>`Analyse de la partie ${i}/${n} · ${p} %`,fin:n=>`Bilan prêt : ${n} parties. Copiez le message et collez-le dans Claude.`,copier:'📋 Copier pour Claude',fichier:'Télécharger en fichier',vide:'Aucune partie rapide trouvée.',pseudo:'Écrivez d’abord votre pseudo ci-dessus.',arret:'Analyse arrêtée. Les parties déjà calculées sont gardées.',moteur:'Le moteur d’analyse n’a pas pu démarrer. Rechargez la page.'},
- en:{titre:'📊 Report on my rapid games',aide:'Stockfish evaluates every move of your latest rapid games, then prepares a message to paste into Claude. Keep this page open while it runs.',nb:n=>n+' games',go:'Prepare the report',stop:'Stop',dl:'Downloading games…',calc:(i,n,p)=>`Analysing game ${i}/${n} · ${p}%`,fin:n=>`Report ready: ${n} games. Copy the message and paste it into Claude.`,copier:'📋 Copy for Claude',fichier:'Download as file',vide:'No rapid games found.',pseudo:'Type your username above first.',arret:'Stopped. Games already analysed are kept.',moteur:'The analysis engine could not start. Reload the page.'}
+ fr:{titre:'📊 Bilan de mes parties',types:'Types de parties :',aucun:'Cochez au moins un type de partie.',cad:{rapid:'Rapide',blitz:'Blitz',bullet:'Bullet'},aide:'Stockfish évalue chaque coup de vos dernières parties, puis prépare un message à coller dans Claude. Gardez cette page ouverte pendant le calcul.',nb:n=>n+' parties',go:'Préparer le bilan',stop:'Arrêter',dl:'Télécharger les parties…',calc:(i,n,p)=>`Analyse de la partie ${i}/${n} · ${p} %`,fin:n=>`Bilan prêt : ${n} parties. Copiez le message et collez-le dans Claude.`,copier:'📋 Copier pour Claude',fichier:'Télécharger en fichier',vide:'Aucune partie de ce type trouvée.',pseudo:'Écrivez d’abord votre pseudo ci-dessus.',arret:'Analyse arrêtée. Les parties déjà calculées sont gardées.',moteur:'Le moteur d’analyse n’a pas pu démarrer. Rechargez la page.'},
+ en:{titre:'📊 Report on my games',types:'Game types:',aucun:'Tick at least one game type.',cad:{rapid:'Rapid',blitz:'Blitz',bullet:'Bullet'},aide:'Stockfish evaluates every move of your latest games, then prepares a message to paste into Claude. Keep this page open while it runs.',nb:n=>n+' games',go:'Prepare the report',stop:'Stop',dl:'Downloading games…',calc:(i,n,p)=>`Analysing game ${i}/${n} · ${p}%`,fin:n=>`Report ready: ${n} games. Copy the message and paste it into Claude.`,copier:'📋 Copy for Claude',fichier:'Download as file',vide:'No games of this type found.',pseudo:'Type your username above first.',arret:'Stopped. Games already analysed are kept.',moteur:'The analysis engine could not start. Reload the page.'}
 };
 const bt=()=>BT[lang]||BT.en,BILAN_NOEUDS=150000,BILAN_CLE='chess-review-bilan';
-let bilanJeton=0,bilanMoteurs=[],bilanTexte='',bilanNb=20,bilanEtat='',bilanActif=false;
+let bilanJeton=0,bilanMoteurs=[],bilanTexte='',bilanNb=20,bilanEtat='',bilanActif=false,bilanLeger=true;
+const TYPES=['rapid','blitz','bullet'],NOMS_TYPES={rapid:'rapide',blitz:'blitz',bullet:'bullet'},TYPES_CLE='chess-review-types';
+let bilanTypes=['rapid'];try{const t=JSON.parse(localStorage.getItem(TYPES_CLE));if(Array.isArray(t))bilanTypes=t.filter(x=>TYPES.includes(x))}catch(e){}
 
-function moteurBilan(){
+// Moteur allégé si présent dans le dossier ; sinon le moteur complet.
+async function moteurBilan(){
+ if(bilanLeger){try{return await ouvrirMoteur('engine/stockfish-19-lite.js')}catch(e){bilanLeger=false}}
+ return ouvrirMoteur('engine/stockfish-19.js');
+}
+function ouvrirMoteur(chemin){
  return new Promise((ok,ko)=>{
-  let w;try{w=new Worker('engine/stockfish-19-lite.js')}catch(e){return ko(e)}
+  let w;try{w=new Worker(chemin)}catch(e){return ko(e)}
   let attente=null;const delai=setTimeout(()=>ko(new Error('moteur')),30000);
   w.onerror=e=>{clearTimeout(delai);const x=new Error('moteur');ko(x);if(attente)attente.ko(x)};
   w.onmessage=e=>{
@@ -3744,16 +3751,16 @@ async function partiesRapides(compteB,n,jeton){
  if(compteB.site==='chesscom'){
   const mois=(await (await lire(`https://api.chess.com/pub/player/${nom}/games/archives`)).json()).archives||[];
   for(let i=mois.length-1;i>=0&&liste.length<n&&jeton===bilanJeton;i--){
-   const jeux=(await (await lire(mois[i])).json()).games.filter(g=>g.rules==='chess'&&g.time_class==='rapid'&&g.pgn).reverse();
+   const jeux=(await (await lire(mois[i])).json()).games.filter(g=>g.rules==='chess'&&bilanTypes.includes(g.time_class)&&g.pgn).reverse();
    for(const g of jeux){if(liste.length>=n)break;const blanc=g.white.username.toLowerCase()===compteB.nom.toLowerCase(),moi=blanc?g.white:g.black,lui=blanc?g.black:g.white,ouv=(g.pgn.match(/\[ECOUrl "[^"]*\/openings\/([^"]+)"/)||[])[1];
-    liste.push({pgn:g.pgn,blanc,id:g.url,date:dateLocale(g.end_time*1000),cadence:g.time_control,moi:moi.rating,adv:lui.rating,res:moi.result==='win'?'victoire':lui.result==='win'?'défaite':'nulle',fin:moi.result==='win'?lui.result:moi.result,ouverture:ouv?ouv.replace(/-/g,' '):''});}
+    liste.push({pgn:g.pgn,blanc,id:g.url,type:g.time_class,date:dateLocale(g.end_time*1000),cadence:g.time_control,moi:moi.rating,adv:lui.rating,res:moi.result==='win'?'victoire':lui.result==='win'?'défaite':'nulle',fin:moi.result==='win'?lui.result:moi.result,ouverture:ouv?ouv.replace(/-/g,' '):''});}
   }
  }else{
-  const texte=await (await lire(`https://lichess.org/api/games/user/${nom}?max=${n}&perfType=rapid&pgnInJson=true&clocks=true&opening=true&evals=false`,{headers:{Accept:'application/x-ndjson'}})).text();
+  const texte=await (await lire(`https://lichess.org/api/games/user/${nom}?max=${n}&perfType=${bilanTypes.map(t=>t==='rapid'?'rapid,classical':t==='bullet'?'ultraBullet,bullet':t).join(',')}&pgnInJson=true&clocks=true&opening=true&evals=false`,{headers:{Accept:'application/x-ndjson'}})).text();
   for(const g of texte.split('\n').filter(Boolean).map(JSON.parse)){
    if(!g.pgn||g.variant!=='standard')continue;
    const blanc=((g.players.white.user||{}).name||'').toLowerCase()===compteB.nom.toLowerCase(),moi=g.players[blanc?'white':'black'],lui=g.players[blanc?'black':'white'];
-   liste.push({pgn:g.pgn,blanc,id:'lichess:'+g.id,date:dateLocale(g.createdAt),cadence:g.clock?g.clock.initial+'+'+g.clock.increment:'',moi:moi.rating,adv:lui.rating,res:!g.winner?'nulle':(g.winner==='white')===blanc?'victoire':'défaite',fin:g.status,ouverture:g.opening?g.opening.name:''});
+   liste.push({pgn:g.pgn,blanc,id:'lichess:'+g.id,type:g.speed==='classical'?'rapid':g.speed==='ultraBullet'?'bullet':g.speed,date:dateLocale(g.createdAt),cadence:g.clock?g.clock.initial+'+'+g.clock.increment:'',moi:moi.rating,adv:lui.rating,res:!g.winner?'nulle':(g.winner==='white')===blanc?'victoire':'défaite',fin:g.status,ouverture:g.opening?g.opening.name:''});
   }
  }
  return liste;
@@ -3793,19 +3800,22 @@ function textePartie(p,d,evals,num){
  if(max>=85&&p.res!=='victoire')lignes.push('- Position gagnante non convertie.');
  if(min<=15&&p.res!=='défaite')lignes.push('- Position perdante sauvée.');
  if(d.coups.length>20)lignes.push(`- Sortie d’ouverture (après 10 coups) : ${noteEval(evals[20])}`);
- return `### Partie ${num} — ${p.date} — j’ai les ${p.blanc?'Blancs':'Noirs'} — ${p.res} (${p.fin}) — moi ${p.moi||'?'} / adversaire ${p.adv||'?'} — cadence ${p.cadence}${p.ouverture?' — '+p.ouverture:''}\n${suite}\nRepères :\n${lignes.join('\n')||'- aucun'}`;
+ return `### Partie ${num} — ${p.date} — j’ai les ${p.blanc?'Blancs':'Noirs'} — ${p.res} (${p.fin}) — moi ${p.moi||'?'} / adversaire ${p.adv||'?'} — ${NOMS_TYPES[p.type]||''} ${p.cadence}${p.ouverture?' — '+p.ouverture:''}\n${suite}\nRepères :\n${lignes.join('\n')||'- aucun'}`;
 }
 function messageBilan(parties,blocs){
  const L2={fr:'français',en:'anglais',es:'espagnol',de:'allemand',it:'italien',pt:'portugais'}[lang]||'français';
  const nb=r=>parties.filter(p=>p.res===r).length;
- return `Voici mes ${blocs.length} dernières parties d’échecs rapides. Fais-moi un bilan en ${L2}, avec des mots simples (je suis amateur) :
+ const types=TYPES.filter(t=>parties.some(p=>p.type===t)),compte_=t=>parties.filter(p=>p.type===t).length;
+ const melange=types.length>1?`\nCes parties mélangent plusieurs cadences (${types.map(t=>compte_(t)+' en '+NOMS_TYPES[t]).join(', ')}) : compare-les et dis-moi quelles erreurs viennent surtout du manque de temps.`:'';
+ const vite=types.some(t=>t!=='rapid')?'\nEn blitz et en bullet, sépare les gaffes dues à la vitesse des vrais problèmes de compréhension.':'';
+ return `Voici ${blocs.length>1?'mes '+blocs.length+' dernières parties':'ma dernière partie'} d’échecs (${types.map(t=>NOMS_TYPES[t]).join(' et ')}). Fais-moi un bilan en ${L2}, avec des mots simples (je suis amateur) :
 1. mes 3 faiblesses qui reviennent le plus, chacune prouvée par des exemples précis (partie et coup) ;
 2. mes ouvertures, avec les Blancs et avec les Noirs : ce qui marche et ce qui ne marche pas ;
 3. le milieu de partie et les finales ;
 4. ce que je fais bien ;
 5. un plan de travail court, par ordre de priorité.
-Lis chaque partie en entier : les « repères » ne sont que des aides. Cherche aussi ce que l’évaluation ne montre pas d’un coup (mauvais plans, pièces jamais développées, roi laissé au centre, structure de pions, échanges mal choisis, finales mal jouées).
-Les évaluations viennent d’une analyse rapide (version allégée de Stockfish 19) : elles peuvent se tromper un peu, surtout entre deux coups proches. Vérifie tes affirmations sur l’échiquier, n’invente pas de variantes, et dis quand tu n’es pas sûr.
+Lis chaque partie en entier : les « repères » ne sont que des aides. Cherche aussi ce que l’évaluation ne montre pas d’un coup (mauvais plans, pièces jamais développées, roi laissé au centre, structure de pions, échanges mal choisis, finales mal jouées).${melange}${vite}
+Les évaluations viennent d’une analyse rapide (${bilanLeger?'version allégée de ':''}Stockfish 19) : elles peuvent se tromper un peu, surtout entre deux coups proches. Vérifie tes affirmations sur l’échiquier, n’invente pas de variantes, et dis quand tu n’es pas sûr.
 
 Légende : après chaque coup, {évaluation vue des Blancs, temps passé} ; #3 = mat en 3 ; ?! imprécision, ? erreur, ?? gaffe.
 Résultats : ${nb('victoire')} victoires, ${nb('défaite')} défaites, ${nb('nulle')} nulles.
@@ -3818,6 +3828,7 @@ function arreterBilan(){bilanJeton++;bilanMoteurs.forEach(m=>m.fin());bilanMoteu
 async function lancerBilan(){
  const c={site:$('onlineSite').value,nom:$('onlineUser').value.trim()};
  if(!c.nom){bilanDire(bt().pseudo);return}
+ if(!bilanTypes.length){bilanDire(bt().aucun);return}
  compte=c;try{localStorage.setItem('chess-review-compte',JSON.stringify(c))}catch(e){}
  arreterBilan();const jeton=bilanJeton;bilanActif=true;bilanTexte='';bilanEtat=bt().dl;dessinerBilan();
  try{
@@ -3825,12 +3836,12 @@ async function lancerBilan(){
   if(jeton!==bilanJeton)return;
   if(!liste.length){bilanActif=false;bilanEtat=bt().vide;dessinerBilan();return}
   let memo={};try{memo=JSON.parse(localStorage.getItem(BILAN_CLE))||{}}catch(e){}
-  const nbMoteurs=MOBILE?1:Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1));
+  const nbMoteurs=()=>MOBILE?1:Math.max(1,Math.min(bilanLeger?4:2,(navigator.hardwareConcurrency||2)-1));
   const vus=new Map(),blocs=[];
   for(let k=0;k<liste.length;k++){
    const {p,d}=liste[k];let evals=memo[p.id];
    if(!evals||evals.length!==d.fens.length){
-    while(bilanMoteurs.length<nbMoteurs){const m=await moteurBilan();if(jeton!==bilanJeton){m.fin();return}bilanMoteurs.push(m)}
+    while(bilanMoteurs.length<nbMoteurs()){const m=await moteurBilan();if(jeton!==bilanJeton){m.fin();return}bilanMoteurs.push(m)}
     evals=new Array(d.fens.length);let suivant=0,faits=0;
     await Promise.all(bilanMoteurs.map(async m=>{
      while(suivant<d.fens.length){const i=suivant++,cle=d.fens[i].split(' ').slice(0,4).join(' ');
@@ -3855,6 +3866,9 @@ function dessinerBilan(){
  const B=bt();bilanBox.innerHTML='';
  const el=(tag,txt,parent=bilanBox)=>{const e=document.createElement(tag);e.textContent=txt;parent.append(e);return e};
  el('strong',B.titre);el('p',B.aide).className='small';
+ const types=el('div','');types.style.cssText='display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:10px';el('span',B.types,types);
+ TYPES.forEach(t=>{const l=el('label','',types),c=document.createElement('input');l.style.cssText='display:flex;gap:5px;align-items:center';c.type='checkbox';c.value=t;c.className='bilanType';c.checked=bilanTypes.includes(t);c.disabled=bilanActif;l.append(c,B.cad[t]);
+  c.onchange=()=>{bilanTypes=TYPES.filter(x=>x===t?c.checked:bilanTypes.includes(x));bilanTexte='';bilanEtat='';try{localStorage.setItem(TYPES_CLE,JSON.stringify(bilanTypes))}catch(e){}dessinerBilan()};});
  const rang=el('div','');rang.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center';
  const s=el('select','',rang);s.id='bilanNb';[10,20,30].forEach(n=>s.add(new Option(B.nb(n),n)));s.value=bilanNb;s.disabled=bilanActif;s.onchange=()=>{bilanNb=+s.value};
  const go=el('button',bilanActif?B.stop:B.go,rang);go.type='button';go.id='bilanGo';go.className=bilanActif?'':'primary';
@@ -3862,7 +3876,7 @@ function dessinerBilan(){
  if(bilanTexte){
   const c=el('button',B.copier,rang);c.type='button';c.id='bilanCopier';c.className='primary';c.dataset.texte=B.copier;c.onclick=()=>copier(bilanTexte,c);
   const f=el('button',B.fichier,rang);f.type='button';f.id='bilanFichier';
-  f.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bilanTexte],{type:'text/plain;charset=utf-8'}));a.download='bilan-parties-rapides.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+  f.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bilanTexte],{type:'text/plain;charset=utf-8'}));a.download='bilan-parties.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
  }
  el('p',bilanEtat).id='bilanEtat';
 }
