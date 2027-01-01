@@ -1,0 +1,38 @@
+# Thèmes (repris de https://github.com/lichess-org/lila)
+
+- Pièces « anarcandy » : [caderek](https://github.com/caderek) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « caliente » : [avi](https://github.com/avi-0/caliente) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « california » : [Jerry S.](https://sites.google.com/view/jerrychess/home) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « cardinal » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « cburnett » : [Colin M.L. Burnett](https://en.wikipedia.org/wiki/User:Cburnett) — [GPLv2+](https://www.gnu.org/licenses/gpl-2.0.txt)
+- Pièces « celtic » : [Maurizio Monge](https://github.com/maurimo/chess-art) — [MIT](https://github.com/maurimo/chess-art/blob/main/LICENSE)
+- Pièces « chessboart » : [Michał Fudalej / ChessboArt](https://chessboart.com) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « chessnut » : [Alexis Luengas](https://github.com/LexLuengas) — [Apache 2.0](https://github.com/LexLuengas/chessnut-pieces/blob/master/LICENSE.txt)
+- Pièces « cooke » : [fejfar](https://github.com/fejfar) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « dubrovny » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « fantasy » : [Maurizio Monge](https://github.com/maurimo/chess-art) — [MIT](https://github.com/maurimo/chess-art/blob/main/LICENSE)
+- Pièces « firi » : [James Faure](https://github.com/jfaure/Firi-pieceset) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Pièces « fresca » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « gioco » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « horsey » : cham, michael1241 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « icpieces » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « kiwen-suwi » : [neverRare](https://github.com/neverRare) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Pièces « letter » : [usolando](https://lichess.org/@/usolando) — AGPLv3+
+- Pièces « maestro » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « merida » : Armando Hernandez Marroquin — [GPLv2+](https://www.gnu.org/licenses/gpl-2.0.txt)
+- Pièces « minimal-warmth » : [blunder_reign](https://lichess.org/@/blunder_reign) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « monarchy » : [slither77](https://github.com/slither77) — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « mpchess » : [Maxime Chupin](https://github.com/chupinmaxime) — [GPL3v3+](https://www.gnu.org/licenses/quick-guide-gplv3.en.html)
+- Pièces « papercut » : [Nikolay Anzarov](https://nikoichu.itch.io/) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Pièces « pirouetti » : [pirouetti](https://lichess.org/@/pirouetti) — AGPLv3+
+- Pièces « pixel » : therealqtpi — AGPLv3+
+- Pièces « rhosgfx » : [RhosGFX](https://rhosgfx.itch.io/) — [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- Pièces « shapes » : [flugsio](https://github.com/flugsio/chess_shapes) — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- Pièces « spatial » : [Maurizio Monge](https://github.com/maurimo/chess-art) — [MIT](https://github.com/maurimo/chess-art/blob/main/LICENSE)
+- Pièces « staunty » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « tatiana » : sadsnake1 — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Pièces « totoy » : [Kosal Sen](https://github.com/lichess-org/lila) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Pièces « xkcd » : [Randall Munroe](https://xkcd.com/about) — [CC BY-NC-SA 2.5](https://xkcd.com/license.html)
+- Plateaux : les auteurs de lila et pirouetti — AGPL v3+
+- Sons sfx, piano, nes, futuristic : Enigmahack — AGPL v3+
+- Sons lisp : EdinburghCollective — CC BY-NC-SA 4.0

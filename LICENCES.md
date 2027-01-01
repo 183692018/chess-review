@@ -4,6 +4,5 @@
 - jQuery 3.7.1 (MIT)
 - chessboard.js 1.0.0 (MIT), Chris Oakman
 - Dessins des pièces : Colin M.L. Burnett (CC BY-SA 3.0)
-- Pièces « staunty » (style Lisses) : sadsnake1, CC BY-NC-SA 4.0 (usage non commercial), via https://github.com/lichess-org/lila
-- Sons « sfx » : Enigmahack, AGPL v3+, via https://github.com/lichess-org/lila
+- Autres pièces, plateaux et sons au choix (repris de lichess) : auteurs et licences dans themes/CREDITS.md
 - Ouvertures : base d'ouvertures de Lichess (CC0)
